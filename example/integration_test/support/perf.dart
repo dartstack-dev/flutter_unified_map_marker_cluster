@@ -1,3 +1,4 @@
+// Cluster performance bench: dataset, scenarios and timeline analysis.
 import 'dart:convert';
 import 'dart:developer' show Timeline;
 import 'dart:io';
@@ -17,6 +18,7 @@ typedef PerfPoint = ({String id, LatLng point, int state});
 const perfStateCount = 5;
 const perfPointCount = 6000;
 
+/// Name, centre, number of points and spread in degrees: dense metropolitan areas, Italy first.
 const _cities = <(String, double, double, int, double)>[
   ('Milano', 45.464, 9.190, 420, 0.35),
   ('Roma', 41.903, 12.496, 300, 0.30),

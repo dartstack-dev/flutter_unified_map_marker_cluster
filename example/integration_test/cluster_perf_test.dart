@@ -68,6 +68,7 @@ void main() {
   });
 }
 
+/// A station layer before optimisation: same options, a badge whose picture arrives a moment after the
 /// first build (like its SvgPicture), its size class and its icon key made of the exact count and state mix.
 class _PerfScene {
   _PerfScene(List<PerfPoint> points)

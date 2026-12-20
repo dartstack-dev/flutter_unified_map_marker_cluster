@@ -1,3 +1,11 @@
+## 1.1.0
+
+- Requires `flutter_unified_map` 1.2.0, flutter_map 8.4 and flutter_map_marker_cluster 8.4.2.
+- Adds cluster placeholders, honours marker `tappable`/opacity and prefetches icons for smoother zooms.
+- Animates at most 150 markers, on screen first, with shorter or skipped animations during fast zooms.
+- Reduces the clustering area while the camera moves and aligns pixel bounds/culling with upstream 8.4.2.
+- Keeps the public 8.2 API (`inside` unused) and migrates examples/tests to `material_ui`.
+
 ## 1.0.0 (2026-10-09)
 
 - First version, moved out of `flutter_unified_map` (where the layer was `MarkerClusterLayer`, clustered with

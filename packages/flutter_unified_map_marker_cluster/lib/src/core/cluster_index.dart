@@ -184,12 +184,16 @@ class ClusterIndex {
       changed = true;
     }
     if (!changed) return true;
+    // Same points, so the same bounds: only the marker lists above the swapped leaves are stale.
     for (var i = 0; i < markers.length; i++) {
-      source[i] = markers[i];
+      final marker = markers[i];
+      if (identical(source[i], marker)) continue;
+      source[i] = marker;
       final leaf = _leaves[i];
-      if (leaf != null) replaceMarkerOf(leaf, markers[i]);
+      if (leaf == null) continue;
+      replaceMarkerOf(leaf, marker);
+      leaf.parent?.recalculate(recursively: false);
     }
-    top.recalculate(recursively: true);
     return true;
   }
 

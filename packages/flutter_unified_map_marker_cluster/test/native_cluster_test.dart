@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map_marker_cluster/src/core/spiderfy.dart' as upstream;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
+import 'package:flutter_unified_map/plugin_api.dart' show IconCache;
 import 'package:flutter_unified_map_marker_cluster/flutter_unified_map_marker_cluster.dart';
 import 'package:flutter_unified_map_marker_cluster/src/core/spiderfy.dart';
+import 'package:flutter_unified_map_marker_cluster/src/native/native_cluster_engine.dart';
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart' hide Offset;
 
 import 'support/fake_platform.dart';
@@ -24,6 +26,16 @@ List<Marker> _trioMarkers() => [
 ];
 
 final _trio = _trioMarkers();
+
+/// Markers every [step] degrees around [_center].
+List<Marker> _grid({required double step, required double halfLon, required double halfLat}) => [
+  for (var lat = -halfLat; lat <= halfLat + 1e-9; lat += step)
+    for (var lon = -halfLon; lon <= halfLon + 1e-9; lon += step)
+      _marker(
+        'g${lat.toStringAsFixed(2)},${lon.toStringAsFixed(2)}',
+        LatLng(_center.latitude + lat, _center.longitude + lon),
+      ),
+];
 
 const _center = LatLng(48.0, 2.5);
 
@@ -193,6 +205,117 @@ void main() {
     expect(fake.markerTransitions.skip(updates), everyElement(isNull), reason: 'a pan is not animated');
   });
 
+  testWidgets('a gesture clusters half a viewport of margin; the settled camera restores the full margin', (
+    tester,
+  ) async {
+    final controller = MapController();
+    MarkerClusterLayerOptions opts(List<Marker> markers) => MarkerClusterLayerOptions(
+      markers: markers,
+      disableClusteringAtZoom: 0,
+      builder: (context, markers) => Text('${markers.length}'),
+    );
+    await tester.pumpWidget(cluster(opts(const []), controller: controller));
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    // The gesture below zooms to 6.5, so the marker positions are computed at that scale: in screen pixels from the
+    // top-left corner of the 800x600 view at zoom 6.5, one inside the viewport, one 0.75 viewport above the top edge
+    // (within a margin of 1, outside a margin of 0.5).
+    final cam = controller.camera;
+    final atGestureZoom = MapCamera(
+      crs: cam.crs,
+      center: cam.center,
+      zoom: 6.5,
+      rotation: cam.rotation,
+      nonRotatedSize: cam.nonRotatedSize,
+    );
+    final near = _marker('near', atGestureZoom.screenOffsetToLatLng(const Offset(400, 100)));
+    final far = _marker('far', atGestureZoom.screenOffsetToLatLng(const Offset(400, -450)));
+    await tester.pumpWidget(cluster(opts([near, far]), controller: controller));
+    await settle(tester);
+    expect(fake.markers.keys.map(_name), unorderedEquals(['k:near', 'k:far']), reason: 'settled: full margin');
+
+    fake.emit(PlatformCameraMoveStartedEvent(fake.lastViewId, byGesture: true));
+    fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(6.5)));
+    await settle(tester);
+    expect(
+      fake.markers.keys.map(_name),
+      unorderedEquals(['k:near', 'k:far']),
+      reason: 'a level change first replaces the screen only: far, out of sight, waits for the fill',
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    expect(fake.markers.keys.map(_name), ['k:near'], reason: 'the fill, during the gesture: half a viewport of margin');
+
+    fake.emit(PlatformCameraIdleEvent(fake.lastViewId, _at(6.5)));
+    await settle(tester);
+    expect(fake.markers.keys.map(_name), unorderedEquals(['k:near', 'k:far']), reason: 'idle restores the full margin');
+    controller.dispose();
+  });
+
+  testWidgets('more elements than the cap publishes the on-screen ones, nearest to the center first', (tester) async {
+    final markers = [for (var i = 0; i < 1600; i++) _marker('m$i', LatLng(48.0 + i * 1e-6, 2.5))];
+    await tester.pumpWidget(
+      cluster(
+        MarkerClusterLayerOptions(
+          markers: markers,
+          disableClusteringAtZoom: 0,
+          builder: (context, markers) => Text('${markers.length}'),
+        ),
+      ),
+    );
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    expect(fake.markers, hasLength(1500), reason: 'capped at maxPublished');
+    final names = fake.markers.keys.map(_name).toSet();
+    expect(names, contains('k:m0'), reason: 'the marker at the center is kept');
+    expect(names, isNot(contains('k:m1599')), reason: 'the farthest of the on-screen markers is dropped');
+  });
+
+  testWidgets('a widget update with unchanged options does not republish; changed markers do', (tester) async {
+    final o = options();
+    await tester.pumpWidget(cluster(o));
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    final updates = fake.markerUpdates.length;
+    await tester.pumpWidget(cluster(o));
+    await settle(tester);
+    expect(fake.markerUpdates.length, updates, reason: 'same options: no sync, no republication');
+    await tester.pumpWidget(cluster(options(markers: [..._trio, _marker('p4', const LatLng(49.5, 2.5))])));
+    await settle(tester);
+    expect(fake.markerUpdates.length, greaterThan(updates), reason: 'new markers: sync');
+    expect(fake.markers.keys.map(_name), contains('k:p4'), reason: 'the new marker is published on its own');
+  });
+
+  testWidgets('a marker added in place to the same list is published', (tester) async {
+    final markers = [_marker('a', const LatLng(48, 2))];
+    Widget badge(BuildContext context, List<Marker> markers) => const Dot(_red);
+    Widget layer() => cluster(MarkerClusterLayerOptions(markers: markers, builder: badge));
+    await tester.pumpWidget(layer());
+    fake.ready(camera: _at(9));
+    await settle(tester);
+    expect(fake.markers, hasLength(1));
+    markers.add(_marker('b', const LatLng(48, 3)));
+    await tester.pumpWidget(layer());
+    await settle(tester);
+    expect(fake.markers, hasLength(2));
+  });
+
+  testWidgets('a cluster icon follows the state its callbacks read, although they stay equal', (tester) async {
+    var selected = false;
+    Widget badge(BuildContext context, List<Marker> markers) => Dot(selected ? const Color(0xFF00FF00) : _red);
+    Object key(List<Marker> markers) => selected;
+    final markers = [_marker('a', const LatLng(48, 2)), _marker('b', const LatLng(48, 2.0001))];
+    Widget layer() => cluster(MarkerClusterLayerOptions(markers: markers, builder: badge, clusterIconKey: key));
+    await tester.pumpWidget(layer());
+    fake.ready(camera: _at(5));
+    await settle(tester);
+    final before = fake.markers.values.single.icon.key;
+    selected = true;
+    await tester.pumpWidget(layer());
+    await settle(tester);
+    expect(fake.markers.values.single.icon.key, isNot(before));
+  });
+
   testWidgets('MapKit-style zoom 5.9999999 and 6.0000001 both show level 6', (tester) async {
     await tester.pumpWidget(cluster(options()));
     fake.ready(camera: _at(5.9999999));
@@ -212,7 +335,9 @@ void main() {
     expect(fake.markers.keys.map(_name), unorderedEquals(['k:p1', 'k:p2', 'k:p3']));
     final animated = fake.markerTransitions.skip(from).whereType<PlatformMarkerTransition>().toList();
     expect(animated, hasLength(1), reason: 'both generations reached the platform in one update');
-    expect(animated.single.appearFrom, {for (final id in fake.markers.keys) id: top});
+    expect(animated.single.appearFrom, {
+      for (final id in fake.markers.keys.where((id) => !id.endsWith('k:p1'))) id: top,
+    }, reason: 'p1, 364 px from the cluster at level 10, fades in; p3 came with level 8, 109 px away at that zoom');
   });
 
   testWidgets('two merges in one frame: leaving elements slide into the cluster that ends on the map', (tester) async {
@@ -263,18 +388,19 @@ void main() {
       top.longitude + (pair.position.longitude - top.longitude) * t,
     );
     final split = fake.markerTransitions.skip(from).last!;
-    expect(split.appearFrom.keys.map(_name), unorderedEquals(['k:p1', 'k:p2']));
+    expect(split.appearFrom.keys.map(_name), ['k:p2'], reason: 'p1, 364 px from the pair at level 10, fades in');
     expect(split.appearFrom.values, everyElement(_near(glided)));
   });
 
   testWidgets('a generation waiting for its icons leaves the map as it is; a newer one supersedes it', (tester) async {
     await tester.pumpWidget(cluster(options()));
-    fake.ready(camera: _at(6));
+    // Levels 4 to 6 show the trio as one cluster: what is prefetched at rest leaves the level-8 icons out.
+    fake.ready(camera: _at(5));
     await settle(tester);
     final top = fake.markers.values.single;
     final from = fake.markerUpdates.length;
     gestureTo(8);
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 150));
     expect(fake.markerUpdates, hasLength(from), reason: 'the level-8 icons are not rasterised yet');
     expect(fake.markers.keys, [top.id]);
     fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(10)));
@@ -283,7 +409,27 @@ void main() {
     final added = fake.markerUpdates.skip(from).expand((u) => u.added).map((m) => m.id);
     expect(added.where(_isCluster), isEmpty, reason: 'the level-8 generation never reached the platform');
     final split = fake.markerTransitions.skip(from).whereType<PlatformMarkerTransition>().single;
-    expect(split.appearFrom, {for (final id in fake.markers.keys) id: top.position});
+    final p2 = fake.markers.keys.singleWhere((id) => id.endsWith('k:p2'));
+    expect(split.appearFrom, {p2: top.position}, reason: 'p1 and p3, 364 px from the cluster at level 10, fade in');
+  });
+
+  testWidgets('at rest, the icons of the single markers of the neighbour levels are rasterised ahead too', (
+    tester,
+  ) async {
+    final star = Marker(
+      key: const ValueKey('p2'),
+      point: _trio[1].point,
+      iconKey: 'star',
+      child: const Dot(Color(0xFF0000FF)),
+    );
+    await tester.pumpWidget(cluster(options(markers: [_trio[0], star, _trio[2]])));
+    fake.ready(camera: _at(9));
+    await settle(tester);
+    final from = fake.markerUpdates.length;
+    gestureTo(10);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(fake.markerUpdates, hasLength(from + 1), reason: 'p2 shows alone from level 10, its own icon ready');
+    expect(fake.markers.keys.map(_name), contains('k:p2'));
   });
 
   testWidgets('equivalent markers in a new list keep every id: nothing is sent again', (tester) async {
@@ -304,6 +450,282 @@ void main() {
     await settle(tester);
     expect(fake.markers, before);
     expect(fake.markerUpdates.skip(updates).where((u) => u.isNotEmpty), isEmpty);
+  });
+
+  testWidgets('a hidden marker reaches the platform hidden and not tappable, and still counts in its cluster', (
+    tester,
+  ) async {
+    await tester.pumpWidget(cluster(options()));
+    fake.ready(camera: _at(10));
+    await settle(tester);
+    final p1 = fake.markers.values.singleWhere((m) => _name(m.id) == 'k:p1');
+    expect((p1.opacity, p1.tappable), (1.0, true));
+
+    final hidden = [
+      Marker(
+        key: const ValueKey('p1'),
+        point: _trio.first.point,
+        iconKey: 'dot',
+        tappable: false,
+        nativeParams: const NativeMarkerParams(opacity: 0),
+        child: const Dot(_red),
+      ),
+      ..._trio.skip(1),
+    ];
+    await tester.pumpWidget(cluster(options(markers: hidden)));
+    await settle(tester);
+    final hiddenP1 = fake.markers[p1.id]!;
+    expect((hiddenP1.opacity, hiddenP1.tappable), (0.0, false));
+
+    await moveTo(tester, 6);
+    final trio = fake.markers.values.single;
+    expect(_isCluster(trio.id), isTrue, reason: 'the hidden marker stays in the cluster of three');
+  });
+
+  testWidgets('a recluster that finds the same clusters does not compute their icon keys again', (tester) async {
+    final sizes = <int>[];
+    Object iconKey(List<Marker> markers) {
+      sizes.add(markers.length);
+      return markers.length;
+    }
+
+    Widget builder(BuildContext context, List<Marker> markers) => Text('${markers.length}');
+    await tester.pumpWidget(
+      cluster(MarkerClusterLayerOptions(markers: _trio, clusterIconKey: iconKey, builder: builder)),
+    );
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    int trios() => sizes.where((n) => n == 3).length;
+    final before = trios();
+    expect(before, greaterThan(0));
+    await moveTo(tester, 8);
+    await moveTo(tester, 6);
+    expect(fake.markers.values.single.id, contains('/c'));
+    expect(trios(), before, reason: 'the cluster of three is back with the same marker list: its look is reused');
+  });
+
+  testWidgets('a placeholder stands in for the icons of new clusters until they are rasterised', (tester) async {
+    await tester.pumpWidget(
+      cluster(
+        MarkerClusterLayerOptions(
+          // The lone marker has its icon rasterised from the start: markers have no placeholder.
+          markers: [..._grid(step: 0.25, halfLon: 3, halfLat: 1.5), _marker('lone', const LatLng(53.5, 2.5))],
+          builder: (context, markers) => Text('${markers.length}'),
+          placeholderBuilder: (context, markers) => const ColoredBox(color: Color(0xFF00FF00)),
+        ),
+      ),
+    );
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+
+    // Two levels at once: the prefetch of the neighbouring levels did not rasterise these.
+    fake.moveTo(_at(8));
+    await tester.pump();
+    final level8 = {
+      for (final MapEntry(:key, :value) in fake.markers.entries)
+        if (key.contains('/c8:')) key: value.icon.key,
+    };
+    expect(level8, isNotEmpty, reason: 'the level change went out before its icons were rasterised');
+    final standIn = level8.values.first;
+    expect(level8.values, everyElement(standIn), reason: 'one stand-in, shared');
+
+    do {
+      await settle(tester);
+    } while (IconCache.rendersInFlight > 0);
+    await settle(tester);
+    expect(fake.markerTransitions.last, isNull, reason: 'the icons are swapped without a transition');
+    expect(
+      [for (final id in level8.keys) fake.markers[id]?.icon.key].nonNulls,
+      everyElement(isNot(standIn)),
+      reason: 'each cluster got its own icon',
+    );
+  });
+
+  testWidgets('a fast zoom shortens the level change animation, never below 150 ms', (tester) async {
+    await tester.pumpWidget(cluster(options(markers: _grid(step: 0.7, halfLon: 10, halfLat: 5))));
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    final first = fake.markerTransitions.length;
+    gestureTo(5.9);
+    await tester.pump(const Duration(milliseconds: 50));
+    fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(6.5)));
+    await settle(tester);
+    expect(
+      fake.markerTransitions.skip(first).nonNulls.first.duration,
+      const Duration(milliseconds: 150),
+      reason: '6 levels a second leave 133 ms per level: the shortest animation',
+    );
+
+    fake.emit(PlatformCameraIdleEvent(fake.lastViewId, _at(6.5)));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    final slow = fake.markerTransitions.length;
+    gestureTo(7.5);
+    await settle(tester);
+    expect(
+      fake.markerTransitions.skip(slow).nonNulls.first.duration,
+      const AnimationsOptions().zoom,
+      reason: 'no speed known yet',
+    );
+  });
+
+  testWidgets('a zoom faster than 10 levels a second changes level at once', (tester) async {
+    await tester.pumpWidget(cluster(options(markers: _grid(step: 0.7, halfLon: 10, halfLat: 5))));
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    final first = fake.markerTransitions.length;
+    gestureTo(5.9);
+    await tester.pump(const Duration(milliseconds: 25));
+    fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(6.5)));
+    await settle(tester);
+    expect(fake.markers.keys.where((id) => id.contains('/c7:')), isNotEmpty, reason: 'level 7 is on the map');
+    expect(fake.markerTransitions.skip(first), everyElement(isNull), reason: '12 levels a second: no animation');
+  });
+
+  group('a marker gliding farther than half the map', () {
+    // At level 6 the three markers are one cluster, centred on m; at level 12, a and b are 350 px on either side
+    // of it on the 800 × 600 map (more than 300 px, half its height), m stays under it.
+    final markers = [
+      _marker('a', const LatLng(48.0, 2.38)),
+      _marker('m', const LatLng(48.0, 2.50)),
+      _marker('b', const LatLng(48.0, 2.62)),
+    ];
+
+    Set<String> animatedOf(int from) {
+      final transitions = fake.markerTransitions.skip(from).toList();
+      final update = fake.markerUpdates[from + transitions.indexWhere((t) => t != null)];
+      return {...update.added.map((m) => m.id), ...update.removedIds};
+    }
+
+    testWidgets('fades in in place instead of sliding out of its cluster', (tester) async {
+      await tester.pumpWidget(cluster(options(markers: markers)));
+      fake.ready(camera: _at(6));
+      await settle(tester);
+      final top = fake.markers.values.single;
+      final from = fake.markerTransitions.length;
+      await moveTo(tester, 12);
+      final ids = {for (final id in fake.markers.keys) _name(id): id};
+      expect(ids.keys, unorderedEquals(['k:a', 'k:m', 'k:b']));
+      expect(animatedOf(from), containsAll(ids.values), reason: 'all three are animated');
+      expect(_transitionSince(fake, from)!.appearFrom, {ids['k:m']: top.position});
+    });
+  });
+
+  testWidgets('halfway to the next level, a gesture rasterises the clusters of that level ahead', (tester) async {
+    await tester.pumpWidget(
+      cluster(
+        options(markers: [..._grid(step: 0.25, halfLon: 3, halfLat: 1.5), _marker('lone', const LatLng(53.5, 2.5))]),
+      ),
+    );
+    fake.ready(camera: _at(6));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+
+    gestureTo(6.2);
+    fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(6.6)));
+    do {
+      await settle(tester);
+    } while (IconCache.rendersInFlight > 0);
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+
+    // Still in the gesture: no settled camera has asked for the neighbouring levels.
+    fake.emit(PlatformCameraMoveEvent(fake.lastViewId, _at(7.5)));
+    await tester.pump();
+    expect(
+      fake.markers.keys.where((id) => id.contains('/c8:')),
+      isNotEmpty,
+      reason: 'the icons of level 8 were ready: the level change did not wait',
+    );
+  });
+
+  group('a level change in two steps', () {
+    const animation = Duration(milliseconds: 600);
+
+    Future<void> showGrid(WidgetTester tester, List<Marker> markers, {int disableClusteringAtZoom = 20}) async {
+      await tester.pumpWidget(
+        cluster(
+          MarkerClusterLayerOptions(
+            markers: markers,
+            disableClusteringAtZoom: disableClusteringAtZoom,
+            builder: (context, markers) => Text('${markers.length}'),
+          ),
+        ),
+      );
+      fake.ready(camera: _at(6));
+      await settle(tester);
+      await tester.pump(animation);
+      await settle(tester);
+    }
+
+    Iterable<String> ofLevel(int level) => fake.markers.keys.where((id) => id.contains('/c$level:'));
+
+    testWidgets('the screen first, animated, then the rest of the area at once, when the animation is over', (
+      tester,
+    ) async {
+      await showGrid(tester, _grid(step: 1.2, halfLon: 16, halfLat: 8));
+      final first = fake.markerUpdates.length;
+      fake.moveTo(_at(6.5));
+      await settle(tester);
+      final transitions = fake.markerTransitions.skip(first).toList();
+      expect(transitions.nonNulls, hasLength(1), reason: 'one animated update for the screen');
+      final animated = fake.markerUpdates[first + transitions.indexWhere((t) => t != null)];
+      final animatedIds = {...animated.added.map((m) => m.id), ...animated.removedIds};
+      expect(ofLevel(6), isNotEmpty, reason: 'the clusters of level 6 out of sight wait for the fill');
+
+      final beforeFill = fake.markerUpdates.length;
+      await tester.pump(animation);
+      await settle(tester);
+      final fill = fake.markerUpdates.skip(beforeFill).toList();
+      expect(fill, hasLength(1), reason: 'one fill');
+      expect(fake.markerTransitions.last, isNull, reason: 'the fill is not animated');
+      expect(fill.single.changed, isEmpty);
+      expect(
+        {...fill.single.added.map((m) => m.id), ...fill.single.removedIds}.intersection(animatedIds),
+        isEmpty,
+        reason: 'the fill leaves the markers of the animation alone',
+      );
+      expect(ofLevel(6), isEmpty, reason: 'the fill removes what is left of level 6');
+
+      final afterFill = fake.markerUpdates.length;
+      fake.emit(PlatformCameraIdleEvent(fake.lastViewId, _at(6.5)));
+      await settle(tester);
+      await tester.pump(animation);
+      expect(fake.markerUpdates.length, afterFill, reason: 'the fill already clustered the full margin');
+    });
+
+    testWidgets('a level change before the fill takes its place: one fill, for the last level', (tester) async {
+      await showGrid(tester, _grid(step: 0.7, halfLon: 10, halfLat: 5));
+      gestureTo(6.5);
+      await settle(tester);
+      expect(ofLevel(7), isNotEmpty);
+      gestureTo(7.5);
+      await settle(tester);
+      final beforeFill = fake.markerUpdates.length;
+      await tester.pump(animation);
+      await settle(tester);
+      expect(fake.markerTransitions.skip(beforeFill), [null], reason: 'only the fill of level 8');
+      expect([...ofLevel(6), ...ofLevel(7)], isEmpty);
+    });
+
+    testWidgets('animates at most maxAnimated markers; the other changes go out first, at once', (tester) async {
+      await showGrid(tester, _grid(step: 0.4, halfLon: 10, halfLat: 5), disableClusteringAtZoom: 6);
+      final first = fake.markerUpdates.length;
+      gestureTo(6.5);
+      await settle(tester);
+      final transitions = fake.markerTransitions.skip(first).toList();
+      final index = transitions.indexWhere((t) => t != null);
+      expect(index, 1, reason: 'the changes left out of the animation first, then the animated ones');
+      final animated = fake.markerUpdates[first + index];
+      expect(
+        animated.added.length + animated.changed.length + animated.removedIds.length,
+        NativeClusterEngine.maxAnimated,
+      );
+    });
   });
 
   testWidgets('the area continues across the antimeridian', (tester) async {

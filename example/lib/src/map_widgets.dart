@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 
 /// Gray of every demo icon: the map stays monochrome so the clustering, not the colors, carries the demo.
@@ -159,8 +159,13 @@ class OsmAttribution extends StatelessWidget {
   const OsmAttribution({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const RichAttributionWidget(attributions: [TextSourceAttribution('OpenStreetMap contributors')]);
+  Widget build(BuildContext context) => const RichAttributionWidget(
+    attributions: [
+      // flutter_map 8.4 deprecates the attribution API mirrored by flutter_unified_map.
+      // ignore: deprecated_member_use
+      TextSourceAttribution('OpenStreetMap contributors'),
+    ],
+  );
 }
 
 /// Small rounded card floating over the map.

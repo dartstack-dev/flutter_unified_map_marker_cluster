@@ -25,14 +25,15 @@ dependencies:
   clock: ^1.1.2
   flutter:
     sdk: flutter
-  flutter_map: ^8.3.1
-  flutter_map_marker_cluster: ^8.2.2
-  flutter_unified_map: ^1.0.0
+  flutter_map: ^8.4.0
+  flutter_map_marker_cluster: ^8.4.2
+  flutter_unified_map: ^1.2.0
   flutter_unified_map_platform_interface: ^1.0.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  flutter_unified_map_flutter_map: ^1.0.0
+  flutter_unified_map_flutter_map: ^1.1.1
+  material_ui: ^1.14.0
   plugin_platform_interface: ^2.1.8

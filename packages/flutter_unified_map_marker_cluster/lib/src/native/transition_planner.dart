@@ -50,7 +50,8 @@ class TransitionPlanner {
     return (appearFrom: appearFrom, disappearTo: disappearTo, clustered: clustered);
   }
 
-  /// Records that [next] replaces [published] on the map at [now], animated by [transition] or at once.
+  /// Records that [next] replaces [published] on the map at [now], animated by [transition] or at once (the ids
+  /// outside its `animatedIds` at once).
   void track(List<MarkerSpec> published, List<MarkerSpec> next, MarkerTransition? transition, Duration now) {
     _arriving.removeWhere((_, glide) => glide.end <= now);
     _leaving.removeWhere((_, end) => end <= now);
@@ -59,7 +60,7 @@ class TransitionPlanner {
     for (final spec in next) {
       after.add(spec.id);
       if (before.contains(spec.id)) continue;
-      final from = transition?.appearFrom[spec.id];
+      final from = transition != null && transition.animates(spec.id) ? transition.appearFrom[spec.id] : null;
       if (from == null) {
         _arriving.remove(spec.id);
       } else {
@@ -69,7 +70,7 @@ class TransitionPlanner {
     }
     if (transition == null) return;
     for (final id in before) {
-      if (!after.contains(id)) _leaving[id] = now + transition.duration;
+      if (!after.contains(id) && transition.animates(id)) _leaving[id] = now + transition.duration;
     }
   }
 

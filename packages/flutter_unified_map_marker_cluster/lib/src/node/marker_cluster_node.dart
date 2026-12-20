@@ -66,8 +66,10 @@ class MarkerClusterNode extends MarkerOrClusterNode {
     _invalidate();
   }
 
+  /// Stops at the first node already invalidated: computing a node's data computes its whole subtree, so the
+  /// ancestors of a node without data have none either.
   void _invalidate() {
-    for (MarkerClusterNode? node = this; node != null; node = node.parent) {
+    for (MarkerClusterNode? node = this; node != null && node._derived != null; node = node.parent) {
       node._derived = null;
     }
   }
@@ -99,7 +101,10 @@ class MarkerClusterNode extends MarkerOrClusterNode {
     final center = camera.projectAtZoom(bounds.center);
     final alignment = this.alignment ?? Alignment.center;
     final size = this.size();
-    final topLeft = Offset(center.dx + size.width * alignment.x * 0.5, center.dy + size.height * alignment.y * 0.5);
+    final topLeft = Offset(
+      center.dx + size.width * (alignment.x - 1) * 0.5,
+      center.dy + size.height * (alignment.y - 1) * 0.5,
+    );
     return Rect.fromPoints(topLeft, topLeft + Offset(size.width, size.height));
   }
 }

@@ -65,7 +65,6 @@ class FlutterMapClusterBridge {
       ),
       padding: o.padding,
       maxZoom: o.maxZoom,
-      inside: o.inside,
       forceIntegerZoomLevel: o.forceIntegerZoomLevel,
       zoomToBoundsOnClick: o.zoomToBoundsOnClick,
       centerMarkerOnClick: o.centerMarkerOnClick,
@@ -83,6 +82,8 @@ class FlutterMapClusterBridge {
       showPolygon: o.showPolygon,
       onMarkerTap: (marker) {
         final original = _original[marker]!;
+        // flutter_map_marker_cluster's detector is opaque: the tap cannot reach the map, it is only not reported.
+        if (!original.tappable) return;
         o.onMarkerTap?.call(original);
         original.onTap?.call();
       },
@@ -126,7 +127,6 @@ class FlutterMapClusterBridge {
   }
 
   fm.Marker _convert(Marker marker, bool childBehavior) {
-    final onTap = marker.onTap;
     final converted = fm.Marker(
       key: marker.key,
       point: marker.point,
@@ -134,13 +134,24 @@ class FlutterMapClusterBridge {
       height: marker.height,
       alignment: marker.alignment,
       rotate: marker.rotate,
-      // With markerChildBehavior, flutter_map_marker_cluster leaves taps to the child: Marker.onTap still fires.
-      child: childBehavior && onTap != null
-          ? GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: marker.child)
-          : marker.child,
+      child: _child(marker, childBehavior),
     );
     _original[converted] = marker;
     return converted;
+  }
+
+  /// A marker hidden on the native maps through `nativeParams.opacity` is hidden here too, so that the layer shows
+  /// the same thing on every backend.
+  Widget _child(Marker marker, bool childBehavior) {
+    final onTap = marker.onTap;
+    var child = marker.child;
+    // With markerChildBehavior, flutter_map_marker_cluster leaves taps to the child: Marker.onTap still fires.
+    if (childBehavior && onTap != null && marker.tappable) {
+      child = GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child);
+    }
+    final opacity = marker.nativeParams?.opacity;
+    if (opacity != null && opacity < 1) child = Opacity(opacity: opacity.clamp(0, 1), child: child);
+    return child;
   }
 
   List<Marker> _back(List<fm.Marker> markers) => [for (final marker in markers) _original[marker]!];

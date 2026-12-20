@@ -1,9 +1,9 @@
 # flutter_unified_map_marker_cluster
 
-Marker clustering for [flutter_unified_map](https://github.com/dartstack-dev/flutter_unified_map) with the API of
-[flutter_map_marker_cluster](https://pub.dev/packages/flutter_map_marker_cluster) 8.2: clusters split and merge with
-an animation when the zoom level changes, also during a pinch, and a cluster that zooming cannot split spreads its
-markers around it (spiderfy).
+Marker clustering for [flutter_unified_map](https://github.com/dartstack-dev/flutter_unified_map) with the public API
+of [flutter_map_marker_cluster](https://pub.dev/packages/flutter_map_marker_cluster) 8.2, running on version 8.4.2:
+clusters split and merge with an animation when the zoom level changes, also during a pinch, and a cluster that
+zooming cannot split spreads its markers around it (spiderfy). Marker alignment and viewport culling follow 8.4.2.
 
 | Platform | Clustering | Drawing and animations |
 |---|---|---|
@@ -73,6 +73,8 @@ Differences:
 - **Bitmaps.** On Android, iOS and macOS the markers are native: every marker child and cluster widget is rasterised
   once per key. Give markers an `iconKey` that captures their look (see `Marker`), and clusters a
   `clusterIconKey` when the `builder` shows more than the count (the default key is the number of markers).
+- **Inside fit.** `inside` remains accepted but unused, as in this package's 8.2 API; flutter_map_marker_cluster
+  8.4's newer inside-fit behaviour is not adopted.
 - **No `popupOptions`** (flutter_map_marker_popup): open your popup from `onMarkerTap`, for example with a
   `MarkerLayer` holding a selected pin, or a Flutter overlay.
 - **Native gestures.** Native markers report single taps only: `onMarkerDoubleTap`, `onMarkerHoverEnter` and
@@ -117,7 +119,7 @@ it, or its camera move closes the spider right after it opened.
 
 The tree is built once per marker list, with flutter_map_marker_cluster's distance grid and radius semantics, so the
 clusters are the same as on flutter_map at the same zoom (the cluster level is the zoom rounded up). The layer
-publishes the elements of that level in the viewport grown by one viewport on each side (at most 1500: those on
+publishes the elements of that level in the viewport grown by one viewport on each side (half of one while the camera moves) (at most 1500: those on
 screen first, then the nearest to the screen), as one atomic generation through `flutter_unified_map`'s
 `MarkerPublisher`:
 

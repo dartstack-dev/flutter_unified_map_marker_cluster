@@ -1,8 +1,8 @@
 # flutter_unified_map_marker_cluster — agent context
 
 Marker clustering for `flutter_unified_map` (sibling repo `~/Documents/Code/AlphaByte/flutter_unified_map`) with the
-public API of flutter_map_marker_cluster 8.2.2 (`~/.pub-cache/hosted/pub.dev/flutter_map_marker_cluster-8.2.2`).
-Built only on `package:flutter_unified_map/plugin_api.dart`; never change the core from here.
+public API of flutter_map_marker_cluster 8.2.2, running on flutter_map_marker_cluster 8.4.2. Built only on
+`package:flutter_unified_map/plugin_api.dart`; never change the core from here.
 
 ## Layout
 
@@ -14,7 +14,7 @@ Built only on `package:flutter_unified_map/plugin_api.dart`; never change the co
 | `.../src/native/native_cluster_engine.dart` | Android/iOS/macOS: recluster triggers, query area and cap, taps, hull, icon prefetch; wires the two below |
 | `.../src/native/transition_planner.dart` | `TransitionPlanner`: `appearFrom` / `disappearTo` / clustered ids of a new generation, and the glides it planned (unit-tested on plain data) |
 | `.../src/native/spider.dart` | `Spider` (layout, carried over to a rebuilt tree, legs) and `SpiderTarget` (arrival check) |
-| `.../src/core/` | Ports of flutter_map_marker_cluster (BSD-3, notice in LICENSE): `ClusterIndex` (ClusterManager), `DistanceGrid`, `Spiderfy`, `QuickHull`. Keep them identical to upstream: `test/flutter_map_backend_test.dart` compares the clusters with the real package |
+| `.../src/core/` | Ports of flutter_map_marker_cluster (BSD-3, notice in LICENSE): `ClusterIndex` (ClusterManager), `DistanceGrid`, `Spiderfy`, `QuickHull`. Keep default clustering and pixel bounds identical to upstream 8.4.2: `test/flutter_map_backend_test.dart` compares them with the real package |
 | `.../src/node/` | Public `MarkerClusterNode`, `MarkerNode` (implements `Marker`), `MarkerOrClusterNode`; cluster data (markers, bounds, size) is computed lazily and invalidated up the tree |
 | `example/` | Demo (pins, spiderfy, durations sheet) and `integration_test/` (see README) |
 
@@ -26,7 +26,8 @@ Built only on `package:flutter_unified_map/plugin_api.dart`; never change the co
   `camera.minZoom?.ceil() ?? 1` to `camera.maxZoom?.floor() ?? 20`; clusters only up to `disableClusteringAtZoom`.
 - Recluster: on `idleCamera` unless the last generation covers it (`_coversAlready`); on `liveCamera` immediately
   when the level or the spider changes, throttled (150 ms) when a gesture moved more than 25 % of the viewport.
-  Area = viewport ± one viewport, split in two across the antimeridian, cap 1500 including spider leaves: on-screen
+  Area = viewport ± one viewport at rest, ± 0.5 while the camera moves, ± 0.25 for a level change (filled once its
+  animation, at most 150 markers, is over), split in two across the antimeridian, cap 1500 including spider leaves: on-screen
   elements first (rotated viewport), then by distance to the screen (longitude the short way round). An empty map
   size publishes nothing.
 - Tree: `ClusterIndex.adopt` keeps it when a new list has the same keys and points (swaps the markers, invalidates

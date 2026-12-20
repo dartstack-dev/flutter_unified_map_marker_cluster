@@ -2,7 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_unified_map/flutter_unified_map.dart';
 import 'package:integration_test/integration_test.dart';
@@ -79,7 +79,7 @@ Future<VisibilityReport> checkVisibility(
     if (!ignore.contains(marker.id)) expected[marker.id] = box;
   }
 
-  Future<(List<String>, int, int)> inspect(RgbaImage image, ui.Offset offset) async {
+  Future<(List<String>, int, int)> inspect(RgbaImage image, ui.Offset offset, {double skipAbove = 0}) async {
     final scale = image.width / (tester.view.physicalSize.width / tester.view.devicePixelRatio);
     ui.Rect toImage(ui.Rect box) => ui.Rect.fromLTRB(
       (box.left + offset.dx) * scale,
@@ -89,6 +89,7 @@ Future<VisibilityReport> checkVisibility(
     );
     final missing = <String>[];
     for (final MapEntry(key: id, value: box) in expected.entries) {
+      if (box.top + offset.dy < skipAbove) continue;
       final marker = recorder.markers[id]!;
       final color = id.contains('/c') ? clusterColor : pinColor;
       final hits = countPixelsNear(image, color, tolerance: 40, region: toImage(box));
@@ -126,7 +127,9 @@ Future<VisibilityReport> checkVisibility(
   if (Platform.isIOS) {
     final bytes = Uint8List.fromList(await binding.takeScreenshot('visibility-$label'));
     final screen = await tester.runAsync(() => decodePng(bytes));
-    screenMissing = (await inspect(screen!, origin)).$1;
+    // iOS blurs the status bar band of the screen: a marker there is drawn, but not in its own colors.
+    final statusBar = tester.view.padding.top / tester.view.devicePixelRatio;
+    screenMissing = (await inspect(screen!, origin, skipAbove: statusBar)).$1;
   }
   return VisibilityReport(
     published: recorder.markers.length,

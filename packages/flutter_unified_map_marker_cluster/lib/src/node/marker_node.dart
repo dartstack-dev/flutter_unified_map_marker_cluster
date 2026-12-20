@@ -48,13 +48,16 @@ class MarkerNode extends MarkerOrClusterNode implements Marker {
   VoidCallback? get onTap => marker.onTap;
 
   @override
+  bool get tappable => marker.tappable;
+
+  @override
   LatLng get position => marker.point;
 
   @override
   Rect pixelBounds(MapCamera camera) {
     final center = camera.projectAtZoom(point);
     final alignment = this.alignment ?? Alignment.center;
-    final topLeft = Offset(center.dx + width * alignment.x * 0.5, center.dy + height * alignment.y * 0.5);
+    final topLeft = Offset(center.dx + width * (alignment.x - 1) * 0.5, center.dy + height * (alignment.y - 1) * 0.5);
     return Rect.fromPoints(topLeft, topLeft + Offset(width, height));
   }
 }

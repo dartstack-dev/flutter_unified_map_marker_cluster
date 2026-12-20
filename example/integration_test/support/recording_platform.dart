@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
 import 'package:flutter/widgets.dart' show Widget;
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:flutter_unified_map_platform_interface/flutter_unified_map_platform_interface.dart';
 
 @immutable
@@ -20,7 +19,9 @@ class RecordedMove {
 
 /// Passes every call through to [delegate] (the platform registered by the plugin, or any implementation) and
 /// records what the core sent and what the platform reported, so tests can assert what reached the native side.
-class RecordingPlatform extends UnifiedMapsPlatform with MockPlatformInterfaceMixin {
+/// Extending the platform gives it the token `UnifiedMapsPlatform.instance` checks, without the mock mixin, which
+/// refuses profile builds (the perf bench runs in profile mode).
+class RecordingPlatform extends UnifiedMapsPlatform {
   RecordingPlatform(this.delegate);
 
   final UnifiedMapsPlatform delegate;

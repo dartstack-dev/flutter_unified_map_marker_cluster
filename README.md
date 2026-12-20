@@ -15,8 +15,8 @@ flutter_map_marker_cluster and how it works: [the package README](packages/flutt
 | `packages/flutter_unified_map_marker_cluster` | The package: `MarkerClusterLayerWidget`, `MarkerClusterLayerOptions`, nodes |
 | `example/` | Demo app: opens on the Brussels city network under one cluster — one tap zooms into its 120 pins — plus a spiderfy page (one stack of 30 pins, a single cluster spread on a spiral), and the end-to-end tests |
 
-The repository is a pub workspace. `flutter_unified_map` and its federated packages are not published yet: the root
-`pubspec.yaml` overrides them with the sibling clone `../flutter_unified_map`.
+The repository is a pub workspace. For local development, the root `pubspec.yaml` overrides `flutter_unified_map`
+and its federated packages with the sibling clone `../flutter_unified_map`.
 
 ## Commands
 

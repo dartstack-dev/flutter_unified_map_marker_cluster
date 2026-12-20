@@ -197,7 +197,8 @@ class MarkerClusterLayerOptions {
   /// Highest zoom of the camera fit when a cluster is tapped.
   final double maxZoom;
 
-  /// Accepted for compatibility; unused, as in flutter_map_marker_cluster.
+  /// Accepted for compatibility with the 8.2 API; unused on every platform. flutter_map_marker_cluster 8.4's
+  /// inside-fit behaviour is not part of this package's public API.
   final bool inside;
 
   /// Rounds the zoom of the camera fit when a cluster is tapped down to an integer.
@@ -209,6 +210,16 @@ class MarkerClusterLayerOptions {
   /// style, text direction, brightness and text scale need not be in it: when they change, the map rasterises every
   /// icon again.
   final Object Function(List<Marker> markers)? clusterIconKey;
+
+  /// Native maps only: a stand-in for a cluster icon still being rasterised, drawn at the cluster's size, so a zoom
+  /// step does not wait for the icon of each new cluster: it shows the stand-in, and the cluster's own icon replaces it
+  /// as soon as it is ready. Make it cheap and shared by many clusters (the badge of their size and colour, without
+  /// the count). Null: a zoom step waits for the clusters' own icons.
+  final ClusterWidgetBuilder? placeholderBuilder;
+
+  /// Native maps only: key of the bitmap of [placeholderBuilder]'s widget, which must capture everything it shows, as
+  /// [clusterIconKey] does for [builder]. Defaults to the cluster's size.
+  final Object Function(List<Marker> markers)? placeholderKey;
 
   /// Native maps only: the legs of a spiderfied cluster; null draws none.
   final SpiderLegOptions? spiderLegs;
@@ -244,6 +255,8 @@ class MarkerClusterLayerOptions {
     this.onMarkersClustered,
     this.markerChildBehavior = false,
     this.clusterIconKey,
+    this.placeholderBuilder,
+    this.placeholderKey,
     this.spiderLegs = const SpiderLegOptions(),
   });
 }

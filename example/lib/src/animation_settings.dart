@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_unified_map_marker_cluster/flutter_unified_map_marker_cluster.dart';
 
 /// The demo's animation durations: every animation slowed to 2000 ms so the split, merge, fit, center and spiderfy
